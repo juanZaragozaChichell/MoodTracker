@@ -1,19 +1,31 @@
 # Gradle
 .gradle/
 build/
-app/build/
+/*/build/
 
 # Local configuration
 local.properties
 
 # IDE
-.idea/
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/shelf/
+.idea/dictionaries/
+.idea/libraries/
 *.iml
 
 # Android / IntelliJ generated
 captures/
 .externalNativeBuild/
 .cxx/
+output.json
+
+# Log files
+*.log
+
+# Keystores
+*.jks
+*.keystore
 
 # OS
 .DS_Store

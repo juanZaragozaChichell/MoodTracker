@@ -2,59 +2,53 @@
 
 With the pace of life we live, it is important to build self-awareness about how we feel and what might be influencing those feelings.
 
-To keep that process simple, I built MoodTracker: an Android app to track my mood every day.
+To keep that process simple, I built **MoodTracker**: an Android app to track my mood every day.
 
 MoodTracker stores everything locally, so your data stays yours. It also lets you export your entries as CSV if you want to run deeper analysis elsewhere.
 
 ## Features
-
-- Daily mood check-in with a clean, scrollable Compose UI.
-- Local-first storage in a CSV file (`mood_tracker.csv`) inside app internal storage.
-- CSV export through Android share sheet.
-- Reminder notification (daily around 22:00) if today is still missing.
-- Catch-up prompt for yesterday when no entry is found.
-- Analytics screen for the last `N` days with an interactive chart.
+- **Daily mood check-in**: Clean, scrollable Material 3 Compose UI with intuitive sliders and cards.
+- **Local-first storage**: Data is saved in a human-readable CSV file (`mood_tracker.csv`) inside app internal storage.
+- **CSV export**: Quick export through the Android share sheet for external analysis.
+- **Smart reminders**: Daily notification around 22:00 if the day's entry is still missing.
+- **Catch-up prompt**: Automatic prompt on app launch if no entry was found for yesterday.
+- **Interactive Analytics**: Correlation scatter plot with normalization and touch-to-inspect tooltips.
 
 ## What You Can Track
-
-- Core mood: `Happy` and `Cheerful` (range `-5` to `+5`).
-- Vitality: `Sleep Quality` and `Energy Level` (range `0` to `100`), plus `Exercise` toggle.
-- Social/anxiety context: `Anxiety` (`0` to `5`) and `Desired Social Battery` (`-5` to `+5`).
-- Weather tag: Sunny, Cloudy, Rainy, or Snowy.
-- Free-text notes for special events and food/drinks.
+- **Core mood**: Happy and Cheerful (range -5 to +5).
+- **Vitality**: Sleep Quality and Energy Level (range 0 to 100), plus an Exercise toggle.
+- **Social/Anxiety**: Anxiety (0 to 5) and Desired Social Battery (-5 to +5).
+- **Weather tag**: Sunny, Cloudy, Rainy, or Snowy.
+- **Contextual notes**: Free-text fields for special events and food/drinks.
 
 ## Analytics
-
-- Select how many days to analyze.
-- View a combined metric correlation chart.
-- Tap any point to inspect metric name, date, and raw value.
-- Metrics with different ranges are normalized to a shared `-5` to `+5` scale for easier comparison.
+- **Custom range**: Select how many days to analyze.
+- **Metric Correlation**: A unified scatter plot where metrics with different ranges are normalized to a shared -5 to +5 scale for easier comparison.
+- **Touch Inspection**: Tap any data point to view the exact metric name, date, and original raw value.
 
 ## Tech Stack
-
-- Kotlin + Jetpack Compose (Material 3)
-- Navigation Compose
-- Android `ViewModel` + `StateFlow`
-- Internal file storage + `FileProvider` for secure export sharing
+- **Language**: Kotlin
+- **UI**: Jetpack Compose (Material 3)
+- **Navigation**: Navigation Compose
+- **Architecture**: MVVM with ViewModel + StateFlow
+- **Storage**: Internal file storage + FileProvider for secure CSV sharing
+- **Visuals**: Custom Compose Canvas scatter plot implementation
 
 ## Requirements
-
-- Android Studio (latest stable recommended)
-- Android SDK `34`
-- Minimum Android version: API `26`
+- **Android Studio**: Hedgehog (2023.1.1) or newer recommended
+- **JDK**: Version 17
+- **Android SDK**: Compile SDK 34
+- **Minimum OS**: Android API 26 (Oreo)
 
 ## Run the Project
-
 1. Open the project in Android Studio.
 2. Let Gradle sync dependencies.
-3. Run the `app` module on an emulator/device.
+3. Run the `app` module on an emulator or physical device.
 
-Optional build from terminal:
-
+**Optional build from terminal:**
 ```bash
 ./gradlew assembleDebug
 ```
 
 ## Privacy
-
-This app is local-first by design: it does not require a backend or cloud account.
+This app is **local-first by design**: it does not require a backend, cloud account, or internet connection to function. Your personal mood data never leaves your device unless you choose to export it.
