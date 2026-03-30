@@ -54,45 +54,146 @@ data class MoodEntry(
         }
 
         fun fromCsvLine(line: String): MoodEntry? {
-            val parts = line.split(",")
-            if (parts.size < 3) return null
+            return fromCsvColumns(parseCsvColumns(line))
+        }
+
+        fun fromCsvColumns(columns: List<String>): MoodEntry? {
+            if (columns.size < 3) return null
             return try {
-                if (parts.size >= 11) {
-                    // New format
+                val date = LocalDate.parse(columns[0])
+                val happyLevel = columns[1].toInt()
+                val cheerfulLevel = columns[2].toInt()
+
+                if (columns.size >= 11) {
+                    val tail = columns.drop(9)
+                    val eventRemarks = tail.firstOrNull().orEmpty()
+                    val foodRemarks = tail.drop(1).joinToString(",")
+
                     MoodEntry(
-                        date = LocalDate.parse(parts[0]),
-                        happyLevel = parts[1].toInt(),
-                        cheerfulLevel = parts[2].toInt(),
-                        sleepQuality = parts[3].toInt(),
-                        energyLevel = parts[4].toInt(),
-                        exercise = parts[5].toBoolean(),
-                        anxietyLevel = parts[6].toInt(),
-                        weather = parts[7],
-                        socialBattery = parts[8].toInt(),
-                        eventRemarks = parts[9],
-                        foodRemarks = parts[10]
+                        date = date,
+                        happyLevel = happyLevel,
+                        cheerfulLevel = cheerfulLevel,
+                        sleepQuality = columns[3].toInt(),
+                        energyLevel = columns[4].toInt(),
+                        exercise = parseBoolean(columns[5]),
+                        anxietyLevel = columns[6].toInt(),
+                        weather = columns[7],
+                        socialBattery = columns[8].toInt(),
+                        eventRemarks = eventRemarks,
+                        foodRemarks = foodRemarks
                     )
                 } else {
-                    // Old format (5 columns)
                     MoodEntry(
-                        date = LocalDate.parse(parts[0]),
-                        happyLevel = parts[1].toInt(),
-                        cheerfulLevel = parts[2].toInt(),
-                        eventRemarks = parts.getOrNull(3) ?: "",
-                        foodRemarks = parts.getOrNull(4) ?: ""
+                        date = date,
+                        happyLevel = happyLevel,
+                        cheerfulLevel = cheerfulLevel,
+                        eventRemarks = columns.getOrNull(3).orEmpty(),
+                        foodRemarks = columns.drop(4).joinToString(",")
                     )
                 }
             } catch (e: Exception) {
                 null
             }
         }
+
+        fun parseCsvColumns(line: String): List<String> {
+            val columns = mutableListOf<String>()
+            val current = StringBuilder()
+            var inQuotes = false
+            var index = 0
+
+            while (index < line.length) {
+                val char = line[index]
+                when {
+                    char == '"' && inQuotes -> {
+                        if (index + 1 < line.length && line[index + 1] == '"') {
+                            current.append('"')
+                            index++
+                        } else {
+                            inQuotes = false
+                        }
+                    }
+                    char == '"' -> inQuotes = true
+                    char == ',' && !inQuotes -> {
+                        columns.add(current.toString())
+                        current.clear()
+                    }
+                    else -> current.append(char)
+                }
+                index++
+            }
+
+            columns.add(current.toString())
+            return columns
+        }
+
+        fun parseCsvRecords(content: String): List<List<String>> {
+            val rows = mutableListOf<List<String>>()
+            val currentRow = mutableListOf<String>()
+            val currentField = StringBuilder()
+            var inQuotes = false
+            var index = 0
+
+            while (index < content.length) {
+                val char = content[index]
+                when {
+                    char == '"' && inQuotes -> {
+                        if (index + 1 < content.length && content[index + 1] == '"') {
+                            currentField.append('"')
+                            index++
+                        } else {
+                            inQuotes = false
+                        }
+                    }
+                    char == '"' -> inQuotes = true
+                    char == ',' && !inQuotes -> {
+                        currentRow.add(currentField.toString())
+                        currentField.clear()
+                    }
+                    char == '\n' && !inQuotes -> {
+                        currentRow.add(currentField.toString())
+                        rows.add(currentRow.toList())
+                        currentRow.clear()
+                        currentField.clear()
+                    }
+                    char == '\r' && !inQuotes -> Unit
+                    else -> currentField.append(char)
+                }
+                index++
+            }
+
+            if (currentField.isNotEmpty() || currentRow.isNotEmpty()) {
+                currentRow.add(currentField.toString())
+                rows.add(currentRow.toList())
+            }
+
+            return rows
+        }
+
+        private fun parseBoolean(value: String): Boolean {
+            return value.equals("true", ignoreCase = true) || value == "1"
+        }
     }
 
     fun toCsvString(): String {
-        return "${date},${happyLevel},${cheerfulLevel},${sleepQuality},${energyLevel},${exercise},${anxietyLevel},${weather},${socialBattery},${escapeCsv(eventRemarks)},${escapeCsv(foodRemarks)}"
+        return listOf(
+            date.toString(),
+            happyLevel.toString(),
+            cheerfulLevel.toString(),
+            sleepQuality.toString(),
+            energyLevel.toString(),
+            exercise.toString(),
+            anxietyLevel.toString(),
+            weather,
+            socialBattery.toString(),
+            eventRemarks,
+            foodRemarks
+        ).joinToString(",") { escapeCsv(it) }
     }
 
     private fun escapeCsv(text: String): String {
-        return text.replace(",", ";").replace("\n", " ")
+        val escaped = text.replace("\"", "\"\"")
+        val requiresQuotes = escaped.any { it == ',' || it == '\n' || it == '\r' || it == '"' }
+        return if (requiresQuotes) "\"$escaped\"" else escaped
     }
 }

@@ -1,8 +1,6 @@
 package com.example.moodtracker
 
-import android.app.AlarmManager
 import android.app.Application
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -15,7 +13,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
-import java.util.Calendar
 
 class MoodViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -57,7 +54,7 @@ class MoodViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         checkCatchUp()
-        scheduleDailyReminder()
+        MoodReminderScheduler.scheduleDailyReminder(getApplication())
     }
 
     private fun checkCatchUp() {
@@ -140,34 +137,14 @@ class MoodViewModel(application: Application) : AndroidViewModel(application) {
         context.startActivity(Intent.createChooser(intent, "Share Backup"))
     }
 
-    private fun scheduleDailyReminder() {
-        val alarmManager = getApplication<Application>().getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(getApplication(), MoodReminderReceiver::class.java)
-        val pendingIntent = PendingIntent.getBroadcast(
-            getApplication(),
-            0,
-            intent,
-            PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val calendar = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 22)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            if (timeInMillis < System.currentTimeMillis()) {
-                add(Calendar.DAY_OF_YEAR, 1)
-            }
-        }
-
-        alarmManager.setInexactRepeating(
-            AlarmManager.RTC_WAKEUP,
-            calendar.timeInMillis,
-            AlarmManager.INTERVAL_DAY,
-            pendingIntent
-        )
+    fun getEntriesForLastDays(n: Int): List<MoodEntry> {
+        return MoodStorage.getRecentEntries(getApplication(), n)
     }
 
-    fun getRecentEntries(n: Int): List<MoodEntry> {
-        return MoodStorage.getRecentEntries(getApplication(), n)
+    fun getEntriesInDateRange(startDate: LocalDate, endDate: LocalDate): List<MoodEntry> {
+        return MoodStorage.getAllEntries(getApplication()).filter {
+            (it.date.isEqual(startDate) || it.date.isAfter(startDate)) &&
+            (it.date.isEqual(endDate) || it.date.isBefore(endDate))
+        }.sortedBy { it.date }
     }
 }

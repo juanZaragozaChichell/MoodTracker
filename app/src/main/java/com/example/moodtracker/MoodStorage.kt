@@ -26,19 +26,24 @@ object MoodStorage {
     fun getAllEntries(context: Context): List<MoodEntry> {
         val file = getCsvFile(context)
         if (!file.exists()) return emptyList()
-        
-        val lines = file.readLines()
-        if (lines.isEmpty()) return emptyList()
 
-        // Check for header presence and migrate if necessary
-        if (!lines[0].startsWith("Date")) {
-            val entries = lines.mapNotNull { MoodEntry.fromCsvLine(it) }
-            writeEntries(context, entries) // This will write the header and entries
-            return entries
+        val content = file.readText()
+        if (content.isBlank()) return emptyList()
+
+        val rows = MoodEntry.parseCsvRecords(content)
+        if (rows.isEmpty()) return emptyList()
+
+        val firstCell = rows.first().firstOrNull().orEmpty().removePrefix("\uFEFF")
+        val hasHeader = firstCell == "Date"
+        val dataRows = if (hasHeader) rows.drop(1) else rows
+        val entries = dataRows.mapNotNull { MoodEntry.fromCsvColumns(it) }
+
+        if (!hasHeader) {
+            // Migrate legacy files by adding a header and normalized formatting.
+            writeEntries(context, entries)
         }
 
-        // Skip header and parse entries
-        return lines.drop(1).mapNotNull { MoodEntry.fromCsvLine(it) }
+        return entries
     }
 
     private fun writeEntries(context: Context, entries: List<MoodEntry>) {
@@ -58,6 +63,7 @@ object MoodStorage {
     }
 
     fun getRecentEntries(context: Context, count: Int): List<MoodEntry> {
+        if (count <= 0) return emptyList()
         val all = getAllEntries(context)
         return all.takeLast(count)
     }

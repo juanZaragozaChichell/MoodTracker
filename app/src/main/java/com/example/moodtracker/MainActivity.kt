@@ -7,11 +7,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -20,10 +21,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -31,6 +34,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 class MainActivity : ComponentActivity() {
@@ -55,8 +59,7 @@ class MainActivity : ComponentActivity() {
                     
                     NavHost(navController = navController, startDestination = "main") {
                         composable("main") {
-                            MainScreen(viewModel, onNavigateToData = { n ->
-                                val entries = viewModel.getRecentEntries(n)
+                            MainScreen(viewModel, onNavigateToData = { entries ->
                                 navController.currentBackStackEntry?.savedStateHandle?.set("entries", entries)
                                 navController.navigate("data")
                             })
@@ -74,19 +77,33 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MoodTrackerTheme(content: @Composable () -> Unit) {
-    val colorScheme = lightColorScheme(
-        primary = Color(0xFF6750A4),
-        secondary = Color(0xFF625B71),
-        tertiary = Color(0xFF7D5260),
-        background = Color(0xFFF6F6F6),
-        surface = Color.White
-    )
+    val context = LocalContext.current
+    val darkTheme = isSystemInDarkTheme()
+    val colorScheme = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        darkTheme -> darkColorScheme(
+            primary = Color(0xFFD0BCFF),
+            secondary = Color(0xFFCCC2DC),
+            tertiary = Color(0xFFEFB8C8),
+            background = Color(0xFF1C1B1F),
+            surface = Color(0xFF1C1B1F)
+        )
+        else -> lightColorScheme(
+            primary = Color(0xFF6750A4),
+            secondary = Color(0xFF625B71),
+            tertiary = Color(0xFF7D5260),
+            background = Color(0xFFF6F6F6),
+            surface = Color.White
+        )
+    }
     MaterialTheme(colorScheme = colorScheme, content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (Int) -> Unit) {
+fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (List<MoodEntry>) -> Unit) {
     val context = LocalContext.current
     val happyLevel by viewModel.happyLevel.collectAsState()
     val cheerfulLevel by viewModel.cheerfulLevel.collectAsState()
@@ -101,8 +118,11 @@ fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (Int) -> Unit) {
     val showCatchUpDialog by viewModel.showCatchUpDialog.collectAsState()
     val currentDate by viewModel.currentDate.collectAsState()
 
-    var showNInputDialog by remember { mutableStateOf(false) }
+    var showAnalysisDialog by remember { mutableStateOf(false) }
     var nInput by remember { mutableStateOf("7") }
+    var startDateInput by remember { mutableStateOf(LocalDate.now().minusWeeks(1).toString()) }
+    var endDateInput by remember { mutableStateOf(LocalDate.now().toString()) }
+    var analysisType by remember { mutableStateOf("Last N Days") }
 
     if (showCatchUpDialog) {
         AlertDialog(
@@ -114,29 +134,95 @@ fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (Int) -> Unit) {
         )
     }
 
-    if (showNInputDialog) {
+    if (showAnalysisDialog) {
         AlertDialog(
-            onDismissRequest = { showNInputDialog = false },
+            onDismissRequest = { showAnalysisDialog = false },
             title = { Text("Visualize Progress") },
             text = { 
-                Column {
-                    Text("How many days would you like to look back?")
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = nInput, 
-                        onValueChange = { nInput = it }, 
-                        label = { Text("Number of days") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Select analysis range:")
+                    
+                    val options = listOf("Last N Days", "Last Week", "Last Month", "Last Year", "Between Dates")
+                    var expanded by remember { mutableStateOf(false) }
+                    
+                    ExposedDropdownMenuBox(
+                        expanded = expanded,
+                        onExpandedChange = { expanded = !expanded }
+                    ) {
+                        OutlinedTextField(
+                            value = analysisType,
+                            onValueChange = {},
+                            readOnly = true,
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                            modifier = Modifier.menuAnchor().fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = expanded,
+                            onDismissRequest = { expanded = false }
+                        ) {
+                            options.forEach { selectionOption ->
+                                DropdownMenuItem(
+                                    text = { Text(selectionOption) },
+                                    onClick = {
+                                        analysisType = selectionOption
+                                        expanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    if (analysisType == "Last N Days") {
+                        OutlinedTextField(
+                            value = nInput,
+                            onValueChange = { nInput = it },
+                            label = { Text("Number of days") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else if (analysisType == "Between Dates") {
+                        run {
+                            OutlinedTextField(
+                                value = startDateInput,
+                                onValueChange = { startDateInput = it },
+                                label = { Text("Start Date (YYYY-MM-DD)") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = endDateInput,
+                                onValueChange = { endDateInput = it },
+                                label = { Text("End Date (YYYY-MM-DD)") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    showNInputDialog = false
-                    onNavigateToData(nInput.toIntOrNull() ?: 7)
+                    showAnalysisDialog = false
+                    val entries = when (analysisType) {
+                        "Last N Days" -> {
+                            val safeDays = (nInput.toIntOrNull() ?: 7).coerceAtLeast(1)
+                            viewModel.getEntriesForLastDays(safeDays)
+                        }
+                        "Last Week" -> viewModel.getEntriesForLastDays(7)
+                        "Last Month" -> viewModel.getEntriesForLastDays(30)
+                        "Last Year" -> viewModel.getEntriesForLastDays(365)
+                        "Between Dates" -> {
+                            try {
+                                val start = LocalDate.parse(startDateInput)
+                                val end = LocalDate.parse(endDateInput)
+                                viewModel.getEntriesInDateRange(start, end)
+                            } catch (e: Exception) {
+                                emptyList()
+                            }
+                        }
+                        else -> emptyList()
+                    }
+                    onNavigateToData(entries)
                 }) { Text("Analyze") }
             },
-            dismissButton = { TextButton(onClick = { showNInputDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showAnalysisDialog = false }) { Text("Cancel") } }
         )
     }
 
@@ -193,22 +279,20 @@ fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (Int) -> Unit) {
             }
 
             SectionCard(title = "Core Mood") {
-                MoodSlider(
+                MoodNumberInput(
                     label = "Happy", 
                     value = happyLevel, 
                     onValueChange = viewModel::onHappyLevelChange, 
-                    range = -5f..5f, 
-                    steps = 9, 
+                    range = -5..5,
                     startIcon = Icons.Rounded.SentimentVeryDissatisfied, 
                     endIcon = Icons.Rounded.SentimentVerySatisfied,
                     color = Color(0xFF4CAF50)
                 )
-                MoodSlider(
+                MoodNumberInput(
                     label = "Cheerful", 
                     value = cheerfulLevel, 
                     onValueChange = viewModel::onCheerfulLevelChange, 
-                    range = -5f..5f, 
-                    steps = 9, 
+                    range = -5..5,
                     startIcon = Icons.Rounded.MoodBad, 
                     endIcon = Icons.Rounded.Mood,
                     color = Color(0xFFFFC107)
@@ -216,8 +300,8 @@ fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (Int) -> Unit) {
             }
 
             SectionCard(title = "Vitality") {
-                MoodSlider(label = "Sleep Quality", value = sleepQuality, onValueChange = viewModel::onSleepQualityChange, range = 0f..100f, steps = 99, color = Color(0xFF2196F3))
-                MoodSlider(label = "Energy Level", value = energyLevel, onValueChange = viewModel::onEnergyLevelChange, range = 0f..100f, steps = 99, color = Color(0xFFFF5722))
+                MoodNumberInput(label = "Sleep Quality", value = sleepQuality, onValueChange = viewModel::onSleepQualityChange, range = 0..100, color = Color(0xFF2196F3))
+                MoodNumberInput(label = "Energy Level", value = energyLevel, onValueChange = viewModel::onEnergyLevelChange, range = 0..100, color = Color(0xFFFF5722))
                 
                 Row(
                     verticalAlignment = Alignment.CenterVertically, 
@@ -235,8 +319,8 @@ fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (Int) -> Unit) {
             }
 
             SectionCard(title = "Social & Anxiety") {
-                MoodSlider(label = "Anxiety", value = anxietyLevel, onValueChange = viewModel::onAnxietyLevelChange, range = 0f..5f, steps = 4, color = Color(0xFF9C27B0))
-                MoodSlider(label = "Desired Social Battery", value = socialBattery, onValueChange = viewModel::onSocialBatteryChange, range = -5f..5f, steps = 9, color = Color(0xFF00BCD4))
+                MoodNumberInput(label = "Anxiety", value = anxietyLevel, onValueChange = viewModel::onAnxietyLevelChange, range = 0..5, color = Color(0xFF9C27B0))
+                MoodNumberInput(label = "Desired Social Battery", value = socialBattery, onValueChange = viewModel::onSocialBatteryChange, range = -5..5, color = Color(0xFF00BCD4))
             }
 
             SectionCard(title = "Weather") {
@@ -302,7 +386,7 @@ fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (Int) -> Unit) {
                     Text("Export")
                 }
                 FilledTonalButton(
-                    onClick = { showNInputDialog = true }, 
+                    onClick = { showAnalysisDialog = true }, 
                     modifier = Modifier.weight(1f).height(56.dp),
                     shape = RoundedCornerShape(16.dp)
                 ) {
@@ -342,16 +426,30 @@ fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun MoodSlider(
+fun MoodNumberInput(
     label: String, 
     value: Int, 
     onValueChange: (Int) -> Unit, 
-    range: ClosedFloatingPointRange<Float>, 
-    steps: Int, 
-    startIcon: androidx.compose.ui.graphics.vector.ImageVector? = null, 
-    endIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    range: IntRange,
+    startIcon: ImageVector? = null, 
+    endIcon: ImageVector? = null,
     color: Color = MaterialTheme.colorScheme.primary
 ) {
+    var inputText by remember(value) { mutableStateOf(value.toString()) }
+    val allowNegative = range.first < 0
+    val keyboardType = if (allowNegative) KeyboardType.Text else KeyboardType.Number
+
+    fun normalizeInput(text: String): String {
+        val builder = StringBuilder()
+        text.forEachIndexed { index, char ->
+            when {
+                char.isDigit() -> builder.append(char)
+                allowNegative && char == '-' && index == 0 && builder.isEmpty() -> builder.append(char)
+            }
+        }
+        return builder.toString()
+    }
+
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -366,27 +464,41 @@ fun MoodSlider(
                 fontWeight = FontWeight.Bold
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (startIcon != null) {
-                Icon(startIcon, contentDescription = null, tint = color.copy(alpha = 0.6f), modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(8.dp))
+        OutlinedTextField(
+            value = inputText,
+            onValueChange = { raw ->
+                val normalized = normalizeInput(raw.trim())
+                inputText = normalized
+
+                if (normalized.isBlank() || (allowNegative && normalized == "-")) return@OutlinedTextField
+
+                val parsed = normalized.toIntOrNull() ?: return@OutlinedTextField
+                val clamped = parsed.coerceIn(range.first, range.last)
+                onValueChange(clamped)
+                if (clamped.toString() != normalized) {
+                    inputText = clamped.toString()
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("$label (${range.first} to ${range.last})") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = keyboardType,
+                imeAction = ImeAction.Done
+            ),
+            leadingIcon = startIcon?.let {
+                { Icon(it, contentDescription = null, tint = color.copy(alpha = 0.8f)) }
+            },
+            trailingIcon = endIcon?.let {
+                { Icon(it, contentDescription = null, tint = color) }
             }
-            Slider(
-                value = value.toFloat(), 
-                onValueChange = { onValueChange(it.toInt()) }, 
-                valueRange = range, 
-                steps = steps, 
-                modifier = Modifier.weight(1f),
-                colors = SliderDefaults.colors(
-                    thumbColor = color,
-                    activeTrackColor = color,
-                    inactiveTrackColor = color.copy(alpha = 0.2f)
-                )
+        )
+        if (inputText.isNotBlank() && inputText != "-" && inputText.toIntOrNull() == null) {
+            Text(
+                text = "Please enter a valid number.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error
             )
-            if (endIcon != null) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(endIcon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
-            }
         }
     }
 }
