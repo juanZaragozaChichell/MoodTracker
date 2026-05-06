@@ -101,20 +101,52 @@ private data class CorrelationPoint(
 
 private val correlationMetrics = listOf(
     CorrelationMetric(
-        key = "happy",
-        label = "Happy",
+        key = "happy_before",
+        label = "Happy Before",
         color = Color(0xFF4CAF50),
         minValue = -5f,
         maxValue = 5f,
-        value = { it.happyLevel.toFloat() }
+        value = { it.happyBeforeReflection.toFloat() }
     ),
     CorrelationMetric(
-        key = "cheerful",
-        label = "Cheerful",
+        key = "cheerful_before",
+        label = "Cheerful Before",
         color = Color(0xFFFFC107),
         minValue = -5f,
         maxValue = 5f,
-        value = { it.cheerfulLevel.toFloat() }
+        value = { it.cheerfulBeforeReflection.toFloat() }
+    ),
+    CorrelationMetric(
+        key = "happy_after",
+        label = "Happy After",
+        color = Color(0xFF2E7D32),
+        minValue = -5f,
+        maxValue = 5f,
+        value = { it.happyAfterReflection.toFloat() }
+    ),
+    CorrelationMetric(
+        key = "cheerful_after",
+        label = "Cheerful After",
+        color = Color(0xFFFF8F00),
+        minValue = -5f,
+        maxValue = 5f,
+        value = { it.cheerfulAfterReflection.toFloat() }
+    ),
+    CorrelationMetric(
+        key = "happy_change",
+        label = "Happy Change",
+        color = Color(0xFF795548),
+        minValue = -10f,
+        maxValue = 10f,
+        value = { it.happyChange().toFloat() }
+    ),
+    CorrelationMetric(
+        key = "cheerful_change",
+        label = "Cheerful Change",
+        color = Color(0xFF607D8B),
+        minValue = -10f,
+        maxValue = 10f,
+        value = { it.cheerfulChange().toFloat() }
     ),
     CorrelationMetric(
         key = "sleep",
@@ -173,10 +205,10 @@ private fun metricByKey(key: String): CorrelationMetric {
     return correlationMetrics.first { it.key == key }
 }
 
-private fun correlationLabel(comparison: CorrelationComparison): String {
+private fun correlationLabel(comparison: CorrelationComparison, text: AppText): String {
     val x = metricByKey(comparison.xKey)
     val y = metricByKey(comparison.yKey)
-    return "${x.label} vs ${y.label}"
+    return "${text.metricLabel(x.key)} vs ${text.metricLabel(y.key)}"
 }
 
 private fun computePearsonCorrelation(points: List<CorrelationPoint>): Float? {
@@ -212,7 +244,13 @@ private fun formatValue(value: Float): String {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun MoodChartScreen(entries: List<MoodEntry>, onBack: () -> Unit) {
+fun MoodChartScreen(
+    entries: List<MoodEntry>,
+    language: AppLanguage,
+    text: AppText,
+    onLanguageSelected: (AppLanguage) -> Unit,
+    onBack: () -> Unit
+) {
     var selectedTrendPoint by remember { mutableStateOf<PlottedPoint?>(null) }
     var selectedCorrelationPoint by remember { mutableStateOf<CorrelationPoint?>(null) }
     var showCorrelationDialog by remember { mutableStateOf(false) }
@@ -224,22 +262,26 @@ fun MoodChartScreen(entries: List<MoodEntry>, onBack: () -> Unit) {
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val chartHeight = if (isLandscape) 300.dp else 400.dp
 
-    val plottedPoints = remember(entries) {
+    val plottedPoints = remember(entries, language) {
         val list = mutableListOf<PlottedPoint>()
         entries.forEachIndexed { index, entry ->
             val dateStr = entry.date.format(DateTimeFormatter.ofPattern("MMM dd"))
 
-            list.add(PlottedPoint(index, entry.happyLevel.toFloat(), dateStr, "Happy", entry.happyLevel.toString(), Color(0xFF4CAF50)))
-            list.add(PlottedPoint(index, entry.cheerfulLevel.toFloat(), dateStr, "Cheerful", entry.cheerfulLevel.toString(), Color(0xFFFFC107)))
+            list.add(PlottedPoint(index, entry.happyBeforeReflection.toFloat(), dateStr, text.metricLabel("happy_before"), entry.happyBeforeReflection.toString(), Color(0xFF4CAF50)))
+            list.add(PlottedPoint(index, entry.cheerfulBeforeReflection.toFloat(), dateStr, text.metricLabel("cheerful_before"), entry.cheerfulBeforeReflection.toString(), Color(0xFFFFC107)))
+            list.add(PlottedPoint(index, entry.happyAfterReflection.toFloat(), dateStr, text.metricLabel("happy_after"), entry.happyAfterReflection.toString(), Color(0xFF2E7D32)))
+            list.add(PlottedPoint(index, entry.cheerfulAfterReflection.toFloat(), dateStr, text.metricLabel("cheerful_after"), entry.cheerfulAfterReflection.toString(), Color(0xFFFF8F00)))
+            list.add(PlottedPoint(index, entry.happyChange().toFloat() / 2f, dateStr, text.metricLabel("happy_change"), entry.happyChange().toString(), Color(0xFF795548)))
+            list.add(PlottedPoint(index, entry.cheerfulChange().toFloat() / 2f, dateStr, text.metricLabel("cheerful_change"), entry.cheerfulChange().toString(), Color(0xFF607D8B)))
 
             val sleepScaled = (entry.sleepQuality.toFloat() / 10f) - 5f
-            list.add(PlottedPoint(index, sleepScaled, dateStr, "Sleep", entry.sleepQuality.toString(), Color(0xFF2196F3)))
+            list.add(PlottedPoint(index, sleepScaled, dateStr, text.metricLabel("sleep"), entry.sleepQuality.toString(), Color(0xFF2196F3)))
 
             val energyScaled = (entry.energyLevel.toFloat() / 10f) - 5f
-            list.add(PlottedPoint(index, energyScaled, dateStr, "Energy", entry.energyLevel.toString(), Color(0xFFFF5722)))
+            list.add(PlottedPoint(index, energyScaled, dateStr, text.metricLabel("energy"), entry.energyLevel.toString(), Color(0xFFFF5722)))
 
-            list.add(PlottedPoint(index, entry.socialBattery.toFloat(), dateStr, "Social", entry.socialBattery.toString(), Color(0xFF00BCD4)))
-            list.add(PlottedPoint(index, entry.anxietyLevel.toFloat(), dateStr, "Anxiety", entry.anxietyLevel.toString(), Color(0xFF9C27B0)))
+            list.add(PlottedPoint(index, entry.socialBattery.toFloat(), dateStr, text.metricLabel("social"), entry.socialBattery.toString(), Color(0xFF00BCD4)))
+            list.add(PlottedPoint(index, entry.anxietyLevel.toFloat(), dateStr, text.metricLabel("anxiety"), entry.anxietyLevel.toString(), Color(0xFF9C27B0)))
         }
         list
     }
@@ -268,6 +310,7 @@ fun MoodChartScreen(entries: List<MoodEntry>, onBack: () -> Unit) {
 
     if (showCorrelationDialog) {
         AddCorrelationDialog(
+            text = text,
             onDismiss = { showCorrelationDialog = false },
             onConfirm = { xKey, yKey ->
                 val comparison = CorrelationComparison(xKey = xKey, yKey = yKey)
@@ -288,11 +331,18 @@ fun MoodChartScreen(entries: List<MoodEntry>, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text("Analytics", fontWeight = FontWeight.Bold) },
+                title = { Text(text.analytics, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.Default.ArrowBack, contentDescription = text.back)
                     }
+                },
+                actions = {
+                    LanguageSelectorButton(
+                        language = language,
+                        text = text,
+                        onLanguageSelected = onLanguageSelected
+                    )
                 }
             )
         }
@@ -312,11 +362,12 @@ fun MoodChartScreen(entries: List<MoodEntry>, onBack: () -> Unit) {
                     selectedPoint = selectedCorrelationPoint,
                     xMetric = activeXMetric,
                     yMetric = activeYMetric,
+                    text = text,
                     correlationCoefficient = correlationCoefficient,
                     sampleSize = correlationPoints.size
                 )
             } else {
-                TrendSelectionCard(selectedPoint = selectedTrendPoint)
+                TrendSelectionCard(selectedPoint = selectedTrendPoint, text = text)
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -330,7 +381,7 @@ fun MoodChartScreen(entries: List<MoodEntry>, onBack: () -> Unit) {
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Text("Show correlations")
+                    Text(text.showCorrelations)
                 }
                 if (showCorrelations) {
                     OutlinedButton(
@@ -341,7 +392,7 @@ fun MoodChartScreen(entries: List<MoodEntry>, onBack: () -> Unit) {
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(16.dp)
                     ) {
-                        Text("Show trends")
+                        Text(text.showTrends)
                     }
                 }
             }
@@ -350,7 +401,7 @@ fun MoodChartScreen(entries: List<MoodEntry>, onBack: () -> Unit) {
 
             if (showCorrelations && activeComparison != null && activeXMetric != null && activeYMetric != null) {
                 Text(
-                    "Correlation Comparisons",
+                    text.correlationComparisons,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
@@ -370,7 +421,7 @@ fun MoodChartScreen(entries: List<MoodEntry>, onBack: () -> Unit) {
                                 activeComparisonIndex = index
                                 selectedCorrelationPoint = null
                             },
-                            label = { Text(correlationLabel(comparison)) }
+                            label = { Text(correlationLabel(comparison, text)) }
                         )
                     }
                 }
@@ -378,7 +429,7 @@ fun MoodChartScreen(entries: List<MoodEntry>, onBack: () -> Unit) {
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "${activeXMetric.label} vs ${activeYMetric.label}",
+                    text = "${text.metricLabel(activeXMetric.key)} vs ${text.metricLabel(activeYMetric.key)}",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -389,6 +440,7 @@ fun MoodChartScreen(entries: List<MoodEntry>, onBack: () -> Unit) {
                     points = correlationPoints,
                     xMetric = activeXMetric,
                     yMetric = activeYMetric,
+                    text = text,
                     selectedPoint = selectedCorrelationPoint,
                     onPointSelected = { selectedCorrelationPoint = it },
                     chartHeight = chartHeight
@@ -403,17 +455,17 @@ fun MoodChartScreen(entries: List<MoodEntry>, onBack: () -> Unit) {
                     val includesWeather = activeXMetric.key == "weather_index" || activeYMetric.key == "weather_index"
                     val corrText = correlationCoefficient?.let {
                         String.format(Locale.US, "%.3f", it)
-                    } ?: "undefined"
+                    } ?: text.undefined
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
-                            text = "Sample Pearson correlation coefficient (r): $corrText, n = ${correlationPoints.size}",
+                            text = "${text.samplePearson}: $corrText, n = ${correlationPoints.size}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (includesWeather) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Weather encoding: Sunny=1, Cloudy=2, Rainy=3, Snowy=4.",
+                                text = text.weatherEncoding,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -423,7 +475,7 @@ fun MoodChartScreen(entries: List<MoodEntry>, onBack: () -> Unit) {
                 Spacer(modifier = Modifier.height(32.dp))
             } else {
                 Text(
-                    "Metric Trends",
+                    text.metricTrends,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
@@ -440,18 +492,22 @@ fun MoodChartScreen(entries: List<MoodEntry>, onBack: () -> Unit) {
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                SectionCard(title = "Legend") {
+                SectionCard(title = text.legend) {
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        LegendItem("Happy", Color(0xFF4CAF50))
-                        LegendItem("Cheerful", Color(0xFFFFC107))
-                        LegendItem("Sleep", Color(0xFF2196F3))
-                        LegendItem("Energy", Color(0xFFFF5722))
-                        LegendItem("Social", Color(0xFF00BCD4))
-                        LegendItem("Anxiety", Color(0xFF9C27B0))
+                        LegendItem(text.metricLabel("happy_before"), Color(0xFF4CAF50))
+                        LegendItem(text.metricLabel("cheerful_before"), Color(0xFFFFC107))
+                        LegendItem(text.metricLabel("happy_after"), Color(0xFF2E7D32))
+                        LegendItem(text.metricLabel("cheerful_after"), Color(0xFFFF8F00))
+                        LegendItem(text.metricLabel("happy_change"), Color(0xFF795548))
+                        LegendItem(text.metricLabel("cheerful_change"), Color(0xFF607D8B))
+                        LegendItem(text.metricLabel("sleep"), Color(0xFF2196F3))
+                        LegendItem(text.metricLabel("energy"), Color(0xFFFF5722))
+                        LegendItem(text.metricLabel("social"), Color(0xFF00BCD4))
+                        LegendItem(text.metricLabel("anxiety"), Color(0xFF9C27B0))
                     }
                 }
 
@@ -462,7 +518,7 @@ fun MoodChartScreen(entries: List<MoodEntry>, onBack: () -> Unit) {
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
                 ) {
                     Text(
-                        "Note: Happy, Cheerful, Sleep, Energy, and Social are shown on a shared -5 to +5 axis. Anxiety is displayed in its raw 0 to 5 scale. Tap dots to view raw values.",
+                        text.trendNote,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp)
@@ -477,6 +533,7 @@ fun MoodChartScreen(entries: List<MoodEntry>, onBack: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddCorrelationDialog(
+    text: AppText,
     onDismiss: () -> Unit,
     onConfirm: (xKey: String, yKey: String) -> Unit
 ) {
@@ -486,17 +543,19 @@ private fun AddCorrelationDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Correlation") },
+        title = { Text(text.addCorrelation) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 CorrelationMetricDropdown(
-                    label = "X Variable",
+                    label = text.xVariable,
                     selectedKey = selectedXKey,
+                    text = text,
                     onSelected = { selectedXKey = it }
                 )
                 CorrelationMetricDropdown(
-                    label = "Y Variable",
+                    label = text.yVariable,
                     selectedKey = selectedYKey,
+                    text = text,
                     onSelected = { selectedYKey = it }
                 )
                 if (error != null) {
@@ -511,17 +570,17 @@ private fun AddCorrelationDialog(
         confirmButton = {
             Button(onClick = {
                 if (selectedXKey == selectedYKey) {
-                    error = "Choose two different variables."
+                    error = text.chooseDifferentVariables
                 } else {
                     onConfirm(selectedXKey, selectedYKey)
                 }
             }) {
-                Text("Add")
+                Text(text.add)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(text.cancel)
             }
         }
     )
@@ -532,10 +591,11 @@ private fun AddCorrelationDialog(
 private fun CorrelationMetricDropdown(
     label: String,
     selectedKey: String,
+    text: AppText,
     onSelected: (String) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val selectedLabel = metricByKey(selectedKey).label
+    val selectedLabel = text.metricLabel(selectedKey)
 
     ExposedDropdownMenuBox(
         expanded = expanded,
@@ -557,7 +617,7 @@ private fun CorrelationMetricDropdown(
         ) {
             correlationMetrics.forEach { metric ->
                 DropdownMenuItem(
-                    text = { Text(metric.label) },
+                    text = { Text(text.metricLabel(metric.key)) },
                     onClick = {
                         onSelected(metric.key)
                         expanded = false
@@ -573,6 +633,7 @@ private fun CorrelationInfoCard(
     selectedPoint: CorrelationPoint?,
     xMetric: CorrelationMetric,
     yMetric: CorrelationMetric,
+    text: AppText,
     correlationCoefficient: Float?,
     sampleSize: Int
 ) {
@@ -596,29 +657,29 @@ private fun CorrelationInfoCard(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "${xMetric.label}: ${formatValue(selectedPoint.xValue)}",
+                        text = "${text.metricLabel(xMetric.key)}: ${formatValue(selectedPoint.xValue)}",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = xMetric.color
                     )
                     Text(
-                        text = "${yMetric.label}: ${formatValue(selectedPoint.yValue)}",
+                        text = "${text.metricLabel(yMetric.key)}: ${formatValue(selectedPoint.yValue)}",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = yMetric.color
                     )
                 }
             } else {
-                val corrText = correlationCoefficient?.let { String.format(Locale.US, "%.3f", it) } ?: "undefined"
+                val corrText = correlationCoefficient?.let { String.format(Locale.US, "%.3f", it) } ?: text.undefined
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = "${xMetric.label} vs ${yMetric.label}",
+                        text = "${text.metricLabel(xMetric.key)} vs ${text.metricLabel(yMetric.key)}",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Sample Pearson r = $corrText (n = $sampleSize)",
+                        text = "${text.samplePearson} = $corrText (n = $sampleSize)",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -628,7 +689,7 @@ private fun CorrelationInfoCard(
 }
 
 @Composable
-private fun TrendSelectionCard(selectedPoint: PlottedPoint?) {
+private fun TrendSelectionCard(selectedPoint: PlottedPoint?, text: AppText) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -686,7 +747,7 @@ private fun TrendSelectionCard(selectedPoint: PlottedPoint?) {
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        "Tap a data point to explore details",
+                        text.tapDataPoint,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                     )
@@ -854,6 +915,7 @@ private fun CorrelationChart(
     points: List<CorrelationPoint>,
     xMetric: CorrelationMetric,
     yMetric: CorrelationMetric,
+    text: AppText,
     selectedPoint: CorrelationPoint?,
     onPointSelected: (CorrelationPoint?) -> Unit,
     chartHeight: androidx.compose.ui.unit.Dp
@@ -987,7 +1049,7 @@ private fun CorrelationChart(
                 )
 
                 drawContext.canvas.nativeCanvas.drawText(
-                    xMetric.label,
+                    text.metricLabel(xMetric.key),
                     leftPadding + chartWidth / 2f,
                     size.height - 6f,
                     android.graphics.Paint().apply {
@@ -998,7 +1060,7 @@ private fun CorrelationChart(
                     }
                 )
                 drawContext.canvas.nativeCanvas.drawText(
-                    yMetric.label,
+                    text.metricLabel(yMetric.key),
                     leftPadding,
                     topPadding - 10f,
                     android.graphics.Paint().apply {

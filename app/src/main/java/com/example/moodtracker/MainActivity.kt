@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -19,11 +20,15 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -36,6 +41,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,7 +49,7 @@ class MainActivity : ComponentActivity() {
 
         val requestPermissionLauncher = registerForActivityResult(
             ActivityResultContracts.RequestPermission()
-        ) { isGranted: Boolean -> }
+        ) { _: Boolean -> }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -56,17 +62,41 @@ class MainActivity : ComponentActivity() {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     val navController = rememberNavController()
                     val viewModel: MoodViewModel = viewModel()
+                    var selectedLanguage by rememberSaveable { mutableStateOf(AppLanguage.fromSystem()) }
+                    val text = appText(selectedLanguage)
                     
                     NavHost(navController = navController, startDestination = "main") {
                         composable("main") {
-                            MainScreen(viewModel, onNavigateToData = { entries ->
-                                navController.currentBackStackEntry?.savedStateHandle?.set("entries", entries)
-                                navController.navigate("data")
-                            })
+                            MainScreen(
+                                viewModel = viewModel,
+                                language = selectedLanguage,
+                                text = text,
+                                onLanguageSelected = { selectedLanguage = it },
+                                onNavigateToSearch = { navController.navigate("search") },
+                                onNavigateToData = { entries ->
+                                    navController.currentBackStackEntry?.savedStateHandle?.set("entries", entries)
+                                    navController.navigate("data")
+                                }
+                            )
                         }
                         composable("data") {
                             val entries = navController.previousBackStackEntry?.savedStateHandle?.get<List<MoodEntry>>("entries") ?: emptyList()
-                            MoodChartScreen(entries = entries, onBack = { navController.popBackStack() })
+                            MoodChartScreen(
+                                entries = entries,
+                                language = selectedLanguage,
+                                text = text,
+                                onLanguageSelected = { selectedLanguage = it },
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable("search") {
+                            SearchScreen(
+                                entries = viewModel.getAllEntries(),
+                                language = selectedLanguage,
+                                text = text,
+                                onLanguageSelected = { selectedLanguage = it },
+                                onBack = { navController.popBackStack() }
+                            )
                         }
                     }
                 }
@@ -101,12 +131,83 @@ fun MoodTrackerTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = colorScheme, content = content)
 }
 
+@Composable
+fun LanguageSelectorButton(
+    language: AppLanguage,
+    text: AppText,
+    onLanguageSelected: (AppLanguage) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Box {
+        IconButton(
+            onClick = { expanded = true },
+            modifier = Modifier.semantics { contentDescription = text.switchLanguage }
+        ) {
+            Image(
+                painter = painterResource(language.flagResId),
+                contentDescription = null,
+                modifier = Modifier.size(30.dp)
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            AppLanguage.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(option.flagResId),
+                                contentDescription = null,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Text("${option.shortCode} · ${option.displayName}")
+                        }
+                    },
+                    onClick = {
+                        onLanguageSelected(option)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+private fun appDateFormatter(language: AppLanguage): DateTimeFormatter {
+    val locale = when (language) {
+        AppLanguage.ES -> Locale.forLanguageTag("es-ES")
+        AppLanguage.EN -> Locale.UK
+        AppLanguage.VA -> Locale.forLanguageTag("ca-ES-valencia")
+        AppLanguage.GL -> Locale.forLanguageTag("gl-ES")
+        AppLanguage.EU -> Locale.forLanguageTag("eu-ES")
+    }
+    val pattern = if (language == AppLanguage.EN) "EEEE, MMMM d" else "EEEE, d MMMM"
+    return DateTimeFormatter.ofPattern(pattern, locale)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (List<MoodEntry>) -> Unit) {
+fun MainScreen(
+    viewModel: MoodViewModel,
+    language: AppLanguage,
+    text: AppText,
+    onLanguageSelected: (AppLanguage) -> Unit,
+    onNavigateToSearch: () -> Unit,
+    onNavigateToData: (List<MoodEntry>) -> Unit
+) {
     val context = LocalContext.current
-    val happyLevel by viewModel.happyLevel.collectAsState()
-    val cheerfulLevel by viewModel.cheerfulLevel.collectAsState()
+    val entryStep by viewModel.entryStep.collectAsState()
+    val happyBeforeReflection by viewModel.happyBeforeReflection.collectAsState()
+    val cheerfulBeforeReflection by viewModel.cheerfulBeforeReflection.collectAsState()
+    val reflection by viewModel.reflection.collectAsState()
+    val happyAfterReflection by viewModel.happyAfterReflection.collectAsState()
+    val cheerfulAfterReflection by viewModel.cheerfulAfterReflection.collectAsState()
     val sleepQuality by viewModel.sleepQuality.collectAsState()
     val energyLevel by viewModel.energyLevel.collectAsState()
     val exercise by viewModel.exercise.collectAsState()
@@ -122,27 +223,45 @@ fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (List<MoodEntry>) -> 
     var nInput by remember { mutableStateOf("7") }
     var startDateInput by remember { mutableStateOf(LocalDate.now().minusWeeks(1).toString()) }
     var endDateInput by remember { mutableStateOf(LocalDate.now().toString()) }
-    var analysisType by remember { mutableStateOf("Last N Days") }
+    var analysisType by remember { mutableStateOf(AnalysisRange.LAST_N_DAYS) }
+    val stepTitles = listOf(
+        text.objectiveInputs,
+        text.beforeReflection,
+        text.dailyReflection,
+        text.afterReflection
+    )
+    val weatherOptions = listOf(
+        "☀️ Sunny" to "☀️ ${text.sunny}",
+        "☁️ Cloudy" to "☁️ ${text.cloudy}",
+        "🌧️ Rainy" to "🌧️ ${text.rainy}",
+        "❄️ Snowy" to "❄️ ${text.snowy}"
+    )
 
     if (showCatchUpDialog) {
         AlertDialog(
             onDismissRequest = { viewModel.skipCatchUp() },
-            title = { Text("Missed a day?") },
-            text = { Text("It looks like you didn't log your mood yesterday. Would you like to do that now?") },
-            confirmButton = { Button(onClick = { viewModel.prepareCatchUp() }) { Text("Fill Yesterday") } },
-            dismissButton = { TextButton(onClick = { viewModel.skipCatchUp() }) { Text("Skip") } }
+            title = { Text(text.missedDayTitle) },
+            text = { Text(text.missedDayBody) },
+            confirmButton = { Button(onClick = { viewModel.prepareCatchUp() }) { Text(text.fillYesterday) } },
+            dismissButton = { TextButton(onClick = { viewModel.skipCatchUp() }) { Text(text.skip) } }
         )
     }
 
     if (showAnalysisDialog) {
         AlertDialog(
             onDismissRequest = { showAnalysisDialog = false },
-            title = { Text("Visualize Progress") },
+            title = { Text(text.visualizeProgress) },
             text = { 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Select analysis range:")
+                    Text(text.selectAnalysisRange)
                     
-                    val options = listOf("Last N Days", "Last Week", "Last Month", "Last Year", "Between Dates")
+                    val options = listOf(
+                        AnalysisRange.LAST_N_DAYS,
+                        AnalysisRange.LAST_WEEK,
+                        AnalysisRange.LAST_MONTH,
+                        AnalysisRange.LAST_YEAR,
+                        AnalysisRange.BETWEEN_DATES
+                    )
                     var expanded by remember { mutableStateOf(false) }
                     
                     ExposedDropdownMenuBox(
@@ -150,7 +269,7 @@ fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (List<MoodEntry>) -> 
                         onExpandedChange = { expanded = !expanded }
                     ) {
                         OutlinedTextField(
-                            value = analysisType,
+                            value = text.analysisRangeLabel(analysisType),
                             onValueChange = {},
                             readOnly = true,
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
@@ -162,7 +281,7 @@ fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (List<MoodEntry>) -> 
                         ) {
                             options.forEach { selectionOption ->
                                 DropdownMenuItem(
-                                    text = { Text(selectionOption) },
+                                    text = { Text(text.analysisRangeLabel(selectionOption)) },
                                     onClick = {
                                         analysisType = selectionOption
                                         expanded = false
@@ -172,25 +291,25 @@ fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (List<MoodEntry>) -> 
                         }
                     }
 
-                    if (analysisType == "Last N Days") {
+                    if (analysisType == AnalysisRange.LAST_N_DAYS) {
                         OutlinedTextField(
                             value = nInput,
                             onValueChange = { nInput = it },
-                            label = { Text("Number of days") },
+                            label = { Text(text.numberOfDays) },
                             modifier = Modifier.fillMaxWidth()
                         )
-                    } else if (analysisType == "Between Dates") {
+                    } else if (analysisType == AnalysisRange.BETWEEN_DATES) {
                         run {
                             OutlinedTextField(
                                 value = startDateInput,
                                 onValueChange = { startDateInput = it },
-                                label = { Text("Start Date (YYYY-MM-DD)") },
+                                label = { Text(text.startDate) },
                                 modifier = Modifier.fillMaxWidth()
                             )
                             OutlinedTextField(
                                 value = endDateInput,
                                 onValueChange = { endDateInput = it },
-                                label = { Text("End Date (YYYY-MM-DD)") },
+                                label = { Text(text.endDate) },
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -201,14 +320,14 @@ fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (List<MoodEntry>) -> 
                 Button(onClick = {
                     showAnalysisDialog = false
                     val entries = when (analysisType) {
-                        "Last N Days" -> {
+                        AnalysisRange.LAST_N_DAYS -> {
                             val safeDays = (nInput.toIntOrNull() ?: 7).coerceAtLeast(1)
                             viewModel.getEntriesForLastDays(safeDays)
                         }
-                        "Last Week" -> viewModel.getEntriesForLastDays(7)
-                        "Last Month" -> viewModel.getEntriesForLastDays(30)
-                        "Last Year" -> viewModel.getEntriesForLastDays(365)
-                        "Between Dates" -> {
+                        AnalysisRange.LAST_WEEK -> viewModel.getEntriesForLastDays(7)
+                        AnalysisRange.LAST_MONTH -> viewModel.getEntriesForLastDays(30)
+                        AnalysisRange.LAST_YEAR -> viewModel.getEntriesForLastDays(365)
+                        AnalysisRange.BETWEEN_DATES -> {
                             try {
                                 val start = LocalDate.parse(startDateInput)
                                 val end = LocalDate.parse(endDateInput)
@@ -217,12 +336,11 @@ fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (List<MoodEntry>) -> 
                                 emptyList()
                             }
                         }
-                        else -> emptyList()
                     }
                     onNavigateToData(entries)
-                }) { Text("Analyze") }
+                }) { Text(text.analyze) }
             },
-            dismissButton = { TextButton(onClick = { showAnalysisDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showAnalysisDialog = false }) { Text(text.cancel) } }
         )
     }
 
@@ -231,10 +349,17 @@ fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (List<MoodEntry>) -> 
             CenterAlignedTopAppBar(
                 title = { 
                     Text(
-                        "Mood Tracker", 
+                        text.appTitle, 
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.headlineSmall
                     ) 
+                },
+                actions = {
+                    LanguageSelectorButton(
+                        language = language,
+                        text = text,
+                        onLanguageSelected = onLanguageSelected
+                    )
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
@@ -264,13 +389,13 @@ fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (List<MoodEntry>) -> 
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = currentDate.format(DateTimeFormatter.ofPattern("EEEE, MMMM d")),
+                            text = currentDate.format(appDateFormatter(language)),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Text(
-                            text = "How are you feeling today?",
+                            text = "${text.step} ${entryStep + 1} ${text.of} ${stepTitles.size}: ${stepTitles[entryStep]}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
                         )
@@ -278,112 +403,215 @@ fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (List<MoodEntry>) -> 
                 }
             }
 
-            SectionCard(title = "Core Mood") {
-                MoodNumberInput(
-                    label = "Happy", 
-                    value = happyLevel, 
-                    onValueChange = viewModel::onHappyLevelChange, 
-                    range = -5..5,
-                    startIcon = Icons.Rounded.SentimentVeryDissatisfied, 
-                    endIcon = Icons.Rounded.SentimentVerySatisfied,
-                    color = Color(0xFF4CAF50)
-                )
-                MoodNumberInput(
-                    label = "Cheerful", 
-                    value = cheerfulLevel, 
-                    onValueChange = viewModel::onCheerfulLevelChange, 
-                    range = -5..5,
-                    startIcon = Icons.Rounded.MoodBad, 
-                    endIcon = Icons.Rounded.Mood,
-                    color = Color(0xFFFFC107)
-                )
-            }
+            LinearProgressIndicator(
+                progress = (entryStep + 1) / stepTitles.size.toFloat(),
+                modifier = Modifier.fillMaxWidth()
+            )
 
-            SectionCard(title = "Vitality") {
-                MoodNumberInput(label = "Sleep Quality", value = sleepQuality, onValueChange = viewModel::onSleepQualityChange, range = 0..100, color = Color(0xFF2196F3))
-                MoodNumberInput(label = "Energy Level", value = energyLevel, onValueChange = viewModel::onEnergyLevelChange, range = 0..100, color = Color(0xFFFF5722))
-                
-                Row(
-                    verticalAlignment = Alignment.CenterVertically, 
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                ) {
-                    Icon(
-                        if (exercise) Icons.Rounded.DirectionsRun else Icons.Rounded.SelfImprovement,
-                        contentDescription = null,
-                        tint = if (exercise) Color(0xFF4CAF50) else Color.Gray
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text("Exercise Today?", modifier = Modifier.weight(1f))
-                    Switch(checked = exercise, onCheckedChange = viewModel::onExerciseChange)
+            when (entryStep) {
+                0 -> {
+                    SectionCard(title = text.vitality) {
+                        MoodNumberInput(label = text.sleepQuality, value = sleepQuality, onValueChange = viewModel::onSleepQualityChange, range = 0..100, color = Color(0xFF2196F3), rangeSeparator = text.to, invalidNumberText = text.invalidNumber)
+                        MoodNumberInput(label = text.energyLevel, value = energyLevel, onValueChange = viewModel::onEnergyLevelChange, range = 0..100, color = Color(0xFFFF5722), rangeSeparator = text.to, invalidNumberText = text.invalidNumber)
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                        ) {
+                            Icon(
+                                if (exercise) Icons.Rounded.DirectionsRun else Icons.Rounded.SelfImprovement,
+                                contentDescription = null,
+                                tint = if (exercise) Color(0xFF4CAF50) else Color.Gray
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(text.exerciseToday, modifier = Modifier.weight(1f))
+                            Switch(checked = exercise, onCheckedChange = viewModel::onExerciseChange)
+                        }
+                    }
+
+                    SectionCard(title = text.socialAndAnxiety) {
+                        MoodNumberInput(label = text.anxiety, value = anxietyLevel, onValueChange = viewModel::onAnxietyLevelChange, range = 0..5, color = Color(0xFF9C27B0), rangeSeparator = text.to, invalidNumberText = text.invalidNumber)
+                        MoodNumberInput(label = text.desiredSocialBattery, value = socialBattery, onValueChange = viewModel::onSocialBatteryChange, range = -5..5, color = Color(0xFF00BCD4), rangeSeparator = text.to, invalidNumberText = text.invalidNumber)
+                    }
+
+                    SectionCard(title = text.weather) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                        ) {
+                            weatherOptions.forEach { (value, label) ->
+                                FilterChip(
+                                    selected = weather == value,
+                                    onClick = { viewModel.onWeatherChange(value) },
+                                    label = { Text(label) },
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    SectionCard(title = text.objectiveNotes) {
+                        OutlinedTextField(
+                            value = eventRemarks,
+                            onValueChange = viewModel::onEventRemarksChange,
+                            label = { Text(text.specialEvents) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            leadingIcon = { Icon(Icons.Rounded.Event, contentDescription = null) }
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = foodRemarks,
+                            onValueChange = viewModel::onFoodRemarksChange,
+                            label = { Text(text.foodAndDrinks) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            leadingIcon = { Icon(Icons.Rounded.Restaurant, contentDescription = null) }
+                        )
+                    }
                 }
-            }
+                1 -> {
+                    SectionCard(title = text.happyAndCheerful) {
+                        MoodNumberInput(
+                            label = text.happy,
+                            value = happyBeforeReflection,
+                            onValueChange = viewModel::onHappyBeforeReflectionChange,
+                            range = -5..5,
+                            startIcon = Icons.Rounded.SentimentVeryDissatisfied,
+                            endIcon = Icons.Rounded.SentimentVerySatisfied,
+                            color = Color(0xFF4CAF50),
+                            rangeSeparator = text.to,
+                            invalidNumberText = text.invalidNumber
+                        )
+                        MoodNumberInput(
+                            label = text.cheerful,
+                            value = cheerfulBeforeReflection,
+                            onValueChange = viewModel::onCheerfulBeforeReflectionChange,
+                            range = -5..5,
+                            startIcon = Icons.Rounded.MoodBad,
+                            endIcon = Icons.Rounded.Mood,
+                            color = Color(0xFFFFC107),
+                            rangeSeparator = text.to,
+                            invalidNumberText = text.invalidNumber
+                        )
+                    }
+                }
+                2 -> {
+                    SectionCard(title = text.reflectOnTheDay) {
+                        OutlinedTextField(
+                            value = reflection,
+                            onValueChange = viewModel::onReflectionChange,
+                            label = { Text(text.reflection) },
+                            modifier = Modifier.fillMaxWidth().height(160.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            leadingIcon = { Icon(Icons.Rounded.EditNote, contentDescription = null) },
+                            supportingText = { Text("${reflection.length}/280") }
+                        )
+                    }
+                }
+                3 -> {
+                    SectionCard(title = text.happyAndCheerfulAgain) {
+                        MoodNumberInput(
+                            label = text.happyAfterReflection,
+                            value = happyAfterReflection,
+                            onValueChange = viewModel::onHappyAfterReflectionChange,
+                            range = -5..5,
+                            startIcon = Icons.Rounded.SentimentVeryDissatisfied,
+                            endIcon = Icons.Rounded.SentimentVerySatisfied,
+                            color = Color(0xFF2E7D32),
+                            rangeSeparator = text.to,
+                            invalidNumberText = text.invalidNumber
+                        )
+                        MoodNumberInput(
+                            label = text.cheerfulAfterReflection,
+                            value = cheerfulAfterReflection,
+                            onValueChange = viewModel::onCheerfulAfterReflectionChange,
+                            range = -5..5,
+                            startIcon = Icons.Rounded.MoodBad,
+                            endIcon = Icons.Rounded.Mood,
+                            color = Color(0xFFFF8F00),
+                            rangeSeparator = text.to,
+                            invalidNumberText = text.invalidNumber
+                        )
+                    }
 
-            SectionCard(title = "Social & Anxiety") {
-                MoodNumberInput(label = "Anxiety", value = anxietyLevel, onValueChange = viewModel::onAnxietyLevelChange, range = 0..5, color = Color(0xFF9C27B0))
-                MoodNumberInput(label = "Desired Social Battery", value = socialBattery, onValueChange = viewModel::onSocialBatteryChange, range = -5..5, color = Color(0xFF00BCD4))
-            }
-
-            SectionCard(title = "Weather") {
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween, 
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                ) {
-                    listOf("☀️ Sunny", "☁️ Cloudy", "🌧️ Rainy", "❄️ Snowy").forEach { option ->
-                        FilterChip(
-                            selected = weather == option,
-                            onClick = { viewModel.onWeatherChange(option) },
-                            label = { Text(option) },
-                            shape = RoundedCornerShape(12.dp)
+                    SectionCard(title = text.perceptionShift) {
+                        Text(
+                            text = "${text.happyChange}: ${happyAfterReflection - happyBeforeReflection}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF2E7D32)
+                        )
+                        Text(
+                            text = "${text.cheerfulChange}: ${cheerfulAfterReflection - cheerfulBeforeReflection}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFFF8F00)
                         )
                     }
                 }
             }
 
-            SectionCard(title = "Remarks") {
-                OutlinedTextField(
-                    value = eventRemarks, 
-                    onValueChange = viewModel::onEventRemarksChange, 
-                    label = { Text("Special Events") }, 
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    leadingIcon = { Icon(Icons.Rounded.Event, contentDescription = null) }
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = foodRemarks, 
-                    onValueChange = viewModel::onFoodRemarksChange, 
-                    label = { Text("Food & Drinks") }, 
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    leadingIcon = { Icon(Icons.Rounded.Restaurant, contentDescription = null) }
-                )
-            }
-
-            Button(
-                onClick = { viewModel.saveEntry() }, 
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-                shape = RoundedCornerShape(16.dp),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(Icons.Rounded.Save, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Save Daily Entry", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                OutlinedButton(
+                    onClick = viewModel::previousEntryStep,
+                    enabled = entryStep > 0,
+                    modifier = Modifier.weight(1f).height(56.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(text.back)
+                }
+                if (entryStep < stepTitles.lastIndex) {
+                    Button(
+                        onClick = viewModel::nextEntryStep,
+                        modifier = Modifier.weight(1f).height(56.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp)
+                    ) {
+                        Text(text.next, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(Icons.Rounded.ArrowForward, contentDescription = null)
+                    }
+                } else {
+                    Button(
+                        onClick = { viewModel.saveEntry() },
+                        modifier = Modifier.weight(1f).height(56.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp)
+                    ) {
+                        Icon(Icons.Rounded.Save, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text.save, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                }
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp), 
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                FilledTonalButton(
+                    onClick = onNavigateToSearch,
+                    modifier = Modifier.weight(1f).height(56.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Icon(Icons.Rounded.Search, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(text.search)
+                }
                 OutlinedButton(
-                    onClick = { viewModel.shareBackup(context) }, 
+                    onClick = { viewModel.shareBackup(context, text.export) }, 
                     modifier = Modifier.weight(1f).height(56.dp),
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Icon(Icons.Rounded.Share, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Export")
+                    Text(text.export)
                 }
                 FilledTonalButton(
                     onClick = { showAnalysisDialog = true }, 
@@ -392,7 +620,7 @@ fun MainScreen(viewModel: MoodViewModel, onNavigateToData: (List<MoodEntry>) -> 
                 ) {
                     Icon(Icons.Rounded.BarChart, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Analyze")
+                    Text(text.analyze)
                 }
             }
         }
@@ -433,7 +661,9 @@ fun MoodNumberInput(
     range: IntRange,
     startIcon: ImageVector? = null, 
     endIcon: ImageVector? = null,
-    color: Color = MaterialTheme.colorScheme.primary
+    color: Color = MaterialTheme.colorScheme.primary,
+    rangeSeparator: String = "to",
+    invalidNumberText: String = "Please enter a valid number."
 ) {
     var inputText by remember(value) { mutableStateOf(value.toString()) }
     val allowNegative = range.first < 0
@@ -480,7 +710,7 @@ fun MoodNumberInput(
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("$label (${range.first} to ${range.last})") },
+            label = { Text("$label (${range.first} $rangeSeparator ${range.last})") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(
                 keyboardType = keyboardType,
@@ -495,7 +725,7 @@ fun MoodNumberInput(
         )
         if (inputText.isNotBlank() && inputText != "-" && inputText.toIntOrNull() == null) {
             Text(
-                text = "Please enter a valid number.",
+                text = invalidNumberText,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.error
             )

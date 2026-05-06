@@ -11,16 +11,27 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.io.File
 import java.time.LocalDate
 
 class MoodViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val _happyLevel = MutableStateFlow(0)
-    val happyLevel: StateFlow<Int> = _happyLevel.asStateFlow()
+    private val _entryStep = MutableStateFlow(0)
+    val entryStep: StateFlow<Int> = _entryStep.asStateFlow()
 
-    private val _cheerfulLevel = MutableStateFlow(0)
-    val cheerfulLevel: StateFlow<Int> = _cheerfulLevel.asStateFlow()
+    private val _happyBeforeReflection = MutableStateFlow(0)
+    val happyBeforeReflection: StateFlow<Int> = _happyBeforeReflection.asStateFlow()
+
+    private val _cheerfulBeforeReflection = MutableStateFlow(0)
+    val cheerfulBeforeReflection: StateFlow<Int> = _cheerfulBeforeReflection.asStateFlow()
+
+    private val _reflection = MutableStateFlow("")
+    val reflection: StateFlow<String> = _reflection.asStateFlow()
+
+    private val _happyAfterReflection = MutableStateFlow(0)
+    val happyAfterReflection: StateFlow<Int> = _happyAfterReflection.asStateFlow()
+
+    private val _cheerfulAfterReflection = MutableStateFlow(0)
+    val cheerfulAfterReflection: StateFlow<Int> = _cheerfulAfterReflection.asStateFlow()
 
     private val _sleepQuality = MutableStateFlow(50)
     val sleepQuality: StateFlow<Int> = _sleepQuality.asStateFlow()
@@ -64,8 +75,11 @@ class MoodViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun onHappyLevelChange(level: Int) { _happyLevel.value = level }
-    fun onCheerfulLevelChange(level: Int) { _cheerfulLevel.value = level }
+    fun onHappyBeforeReflectionChange(level: Int) { _happyBeforeReflection.value = level }
+    fun onCheerfulBeforeReflectionChange(level: Int) { _cheerfulBeforeReflection.value = level }
+    fun onReflectionChange(value: String) { _reflection.value = value.take(280) }
+    fun onHappyAfterReflectionChange(level: Int) { _happyAfterReflection.value = level }
+    fun onCheerfulAfterReflectionChange(level: Int) { _cheerfulAfterReflection.value = level }
     fun onSleepQualityChange(value: Int) { _sleepQuality.value = value }
     fun onEnergyLevelChange(value: Int) { _energyLevel.value = value }
     fun onExerciseChange(value: Boolean) { _exercise.value = value }
@@ -75,12 +89,23 @@ class MoodViewModel(application: Application) : AndroidViewModel(application) {
     fun onEventRemarksChange(remarks: String) { _eventRemarks.value = remarks }
     fun onFoodRemarksChange(remarks: String) { _foodRemarks.value = remarks }
 
+    fun nextEntryStep() {
+        _entryStep.value = (_entryStep.value + 1).coerceAtMost(3)
+    }
+
+    fun previousEntryStep() {
+        _entryStep.value = (_entryStep.value - 1).coerceAtLeast(0)
+    }
+
     fun saveEntry() {
         viewModelScope.launch {
             val entry = MoodEntry(
                 date = _currentDate.value,
-                happyLevel = _happyLevel.value,
-                cheerfulLevel = _cheerfulLevel.value,
+                happyBeforeReflection = _happyBeforeReflection.value,
+                cheerfulBeforeReflection = _cheerfulBeforeReflection.value,
+                reflection = _reflection.value,
+                happyAfterReflection = _happyAfterReflection.value,
+                cheerfulAfterReflection = _cheerfulAfterReflection.value,
                 sleepQuality = _sleepQuality.value,
                 energyLevel = _energyLevel.value,
                 exercise = _exercise.value,
@@ -107,8 +132,12 @@ class MoodViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun resetInputs() {
-        _happyLevel.value = 0
-        _cheerfulLevel.value = 0
+        _entryStep.value = 0
+        _happyBeforeReflection.value = 0
+        _cheerfulBeforeReflection.value = 0
+        _reflection.value = ""
+        _happyAfterReflection.value = 0
+        _cheerfulAfterReflection.value = 0
         _sleepQuality.value = 50
         _energyLevel.value = 50
         _exercise.value = false
@@ -119,10 +148,8 @@ class MoodViewModel(application: Application) : AndroidViewModel(application) {
         _foodRemarks.value = ""
     }
 
-    fun shareBackup(context: Context) {
-        val file = File(context.filesDir, "mood_tracker.csv")
-        if (!file.exists()) return
-
+    fun shareBackup(context: Context, chooserTitle: String) {
+        val file = MoodStorage.createExportZip(context) ?: return
         val uri: Uri = FileProvider.getUriForFile(
             context,
             "com.example.moodtracker.fileprovider",
@@ -130,11 +157,15 @@ class MoodViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/csv"
+            type = "application/zip"
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "Share Backup"))
+        context.startActivity(Intent.createChooser(intent, chooserTitle))
+    }
+
+    fun getAllEntries(): List<MoodEntry> {
+        return MoodStorage.getAllEntries(getApplication()).sortedBy { it.date }
     }
 
     fun getEntriesForLastDays(n: Int): List<MoodEntry> {

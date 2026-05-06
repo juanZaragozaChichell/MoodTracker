@@ -9,8 +9,11 @@ import java.time.LocalDate
 @Parcelize
 data class MoodEntry(
     val date: LocalDate,
-    val happyLevel: Int,
-    val cheerfulLevel: Int,
+    val happyBeforeReflection: Int = 0,
+    val cheerfulBeforeReflection: Int = 0,
+    val reflection: String = "",
+    val happyAfterReflection: Int = 0,
+    val cheerfulAfterReflection: Int = 0,
     val sleepQuality: Int = 50,
     val energyLevel: Int = 50,
     val exercise: Boolean = false,
@@ -24,8 +27,11 @@ data class MoodEntry(
     companion object : Parceler<MoodEntry> {
         override fun MoodEntry.write(parcel: Parcel, flags: Int) {
             parcel.writeString(date.toString())
-            parcel.writeInt(happyLevel)
-            parcel.writeInt(cheerfulLevel)
+            parcel.writeInt(happyBeforeReflection)
+            parcel.writeInt(cheerfulBeforeReflection)
+            parcel.writeString(reflection)
+            parcel.writeInt(happyAfterReflection)
+            parcel.writeInt(cheerfulAfterReflection)
             parcel.writeInt(sleepQuality)
             parcel.writeInt(energyLevel)
             parcel.writeInt(if (exercise) 1 else 0)
@@ -40,8 +46,11 @@ data class MoodEntry(
             val dateStr = parcel.readString() ?: LocalDate.now().toString()
             return MoodEntry(
                 date = LocalDate.parse(dateStr),
-                happyLevel = parcel.readInt(),
-                cheerfulLevel = parcel.readInt(),
+                happyBeforeReflection = parcel.readInt(),
+                cheerfulBeforeReflection = parcel.readInt(),
+                reflection = parcel.readString() ?: "",
+                happyAfterReflection = parcel.readInt(),
+                cheerfulAfterReflection = parcel.readInt(),
                 sleepQuality = parcel.readInt(),
                 energyLevel = parcel.readInt(),
                 exercise = parcel.readInt() == 1,
@@ -71,8 +80,10 @@ data class MoodEntry(
 
                     MoodEntry(
                         date = date,
-                        happyLevel = happyLevel,
-                        cheerfulLevel = cheerfulLevel,
+                        happyBeforeReflection = happyLevel,
+                        cheerfulBeforeReflection = cheerfulLevel,
+                        happyAfterReflection = happyLevel,
+                        cheerfulAfterReflection = cheerfulLevel,
                         sleepQuality = columns[3].toInt(),
                         energyLevel = columns[4].toInt(),
                         exercise = parseBoolean(columns[5]),
@@ -85,8 +96,10 @@ data class MoodEntry(
                 } else {
                     MoodEntry(
                         date = date,
-                        happyLevel = happyLevel,
-                        cheerfulLevel = cheerfulLevel,
+                        happyBeforeReflection = happyLevel,
+                        cheerfulBeforeReflection = cheerfulLevel,
+                        happyAfterReflection = happyLevel,
+                        cheerfulAfterReflection = cheerfulLevel,
                         eventRemarks = columns.getOrNull(3).orEmpty(),
                         foodRemarks = columns.drop(4).joinToString(",")
                     )
@@ -173,13 +186,19 @@ data class MoodEntry(
         private fun parseBoolean(value: String): Boolean {
             return value.equals("true", ignoreCase = true) || value == "1"
         }
+
+        fun escapeCsv(text: String): String {
+            val escaped = text.replace("\"", "\"\"")
+            val requiresQuotes = escaped.any { it == ',' || it == '\n' || it == '\r' || it == '"' }
+            return if (requiresQuotes) "\"$escaped\"" else escaped
+        }
     }
 
-    fun toCsvString(): String {
+    fun toLegacyCsvString(): String {
         return listOf(
             date.toString(),
-            happyLevel.toString(),
-            cheerfulLevel.toString(),
+            happyBeforeReflection.toString(),
+            cheerfulBeforeReflection.toString(),
             sleepQuality.toString(),
             energyLevel.toString(),
             exercise.toString(),
@@ -191,9 +210,7 @@ data class MoodEntry(
         ).joinToString(",") { escapeCsv(it) }
     }
 
-    private fun escapeCsv(text: String): String {
-        val escaped = text.replace("\"", "\"\"")
-        val requiresQuotes = escaped.any { it == ',' || it == '\n' || it == '\r' || it == '"' }
-        return if (requiresQuotes) "\"$escaped\"" else escaped
-    }
+    fun happyChange(): Int = happyAfterReflection - happyBeforeReflection
+
+    fun cheerfulChange(): Int = cheerfulAfterReflection - cheerfulBeforeReflection
 }
